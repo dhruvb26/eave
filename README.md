@@ -1,8 +1,7 @@
-<p align="center">
-  <img src="assets/app_icon.svg" width="88" height="88" alt="Eave icon">
-</p>
-
-<h1 align="center">Eave</h1>
+<h1>
+  <img src="assets/app_icon.svg" width="44" height="44" alt="" align="absmiddle">
+  Eave
+</h1>
 
 A personal corner that opens beneath the MacBook notch. Rest the pointer on the
 notch and a small panel drops down; move away and it is gone.
