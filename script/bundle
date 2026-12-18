@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Builds Eave and wraps it in an app bundle.
+#
+# Usage: script/bundle [--release]
+#
+# macOS only lets a bundled app with a usage description ask for permission to
+# capture other apps' audio, which per-app volume depends on.
+#
+# Signs with the "Eave Local Signing" certificate when the keychain has it, so
+# that macOS sees each rebuild as the same app and keeps the permission.
+# Without it the signature is ad-hoc and macOS asks again after every rebuild.
+# Set CODESIGN_IDENTITY to use another identity.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+if [[ "${1:-}" == "--release" ]]; then
+  profile_dir="release"
+  cargo build --release --package eave
+else
+  profile_dir="debug"
+  cargo build --package eave
+fi
+
+app_dir="target/${profile_dir}/Eave.app"
+rm -rf "${app_dir}"
+mkdir -p "${app_dir}/Contents/MacOS"
+mkdir -p "${app_dir}/Contents/Resources"
+cp "target/${profile_dir}/eave" "${app_dir}/Contents/MacOS/eave"
+# Built from assets/app_icon.svg; shown in Finder and System Settings.
+cp assets/AppIcon.icns "${app_dir}/Contents/Resources/AppIcon.icns"
+
+cat > "${app_dir}/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key>
+  <string>eave</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
+  <key>CFBundleIdentifier</key>
+  <string>dev.eave.Eave</string>
+  <key>CFBundleName</key>
+  <string>Eave</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.1.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>15.0</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Eave captures the audio of apps whose volume you change, so it can play them back at the volume you chose.</string>
+</dict>
+</plist>
+PLIST
+
+local_identity="Eave Local Signing"
+if [[ -z "${CODESIGN_IDENTITY:-}" ]]; then
+  if security find-identity -p codesigning | grep -q "\"${local_identity}\""; then
+    CODESIGN_IDENTITY="${local_identity}"
+  else
+    CODESIGN_IDENTITY="-"
+  fi
+fi
+codesign --force --sign "${CODESIGN_IDENTITY}" "${app_dir}" 2>&1
+echo "${app_dir}"

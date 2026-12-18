@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Builds a release of Eave and installs it in the Applications folder.
+#
+# Launch at Login follows the app bundle, so the app has to live somewhere
+# that survives a `cargo clean`.
+#
+# Usage: script/install
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+built_app="$(script/bundle --release | tail -n 1)"
+installed_app="/Applications/Eave.app"
+
+# Quit a running copy first, so its taps are released before it is replaced.
+if pkill -TERM -x eave; then
+  sleep 1
+fi
+
+rm -rf "${installed_app}"
+ditto "${built_app}" "${installed_app}"
+open "${installed_app}"
+echo "Installed and started ${installed_app}"

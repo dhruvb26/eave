@@ -1,0 +1,71 @@
+[workspace]
+resolver = "2"
+members = ["audio"]
+
+[workspace.package]
+edition = "2024"
+publish = false
+version = "0.1.0"
+
+[workspace.dependencies]
+audio = { path = "audio" }
+
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+env_logger = "0.11"
+futures = "0.3"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders"] }
+libc = "0.2"
+log = "0.4"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-audio = "0.3"
+objc2-core-audio-types = "0.3"
+objc2-core-foundation = "0.3"
+objc2-foundation = "0.3"
+objc2-quartz-core = "0.3"
+objc2-service-management = "0.3"
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+signal-hook = "0.3"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+redundant_clone = "deny"
+let_underscore_must_use = "deny"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[package]
+name = "eave"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+audio.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+env_logger.workspace = true
+futures.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+log.workspace = true
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true
+objc2-quartz-core.workspace = true
+objc2-service-management.workspace = true
+raw-window-handle.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+signal-hook.workspace = true
