@@ -1,4 +1,8 @@
-# Eave
+<p align="center">
+  <img src="assets/app_icon.svg" width="88" height="88" alt="Eave icon">
+</p>
+
+<h1 align="center">Eave</h1>
 
 A personal corner that opens beneath the MacBook notch. Rest the pointer on the
 notch and a small panel drops down; move away and it is gone.
@@ -97,3 +101,7 @@ Settings live in `~/Library/Application Support/Eave/settings.json`.
 cargo clippy --all-targets
 cargo test --workspace
 ```
+
+## License
+
+[MIT](LICENSE)
