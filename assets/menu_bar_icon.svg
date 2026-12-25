@@ -1,6 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="22" height="18" viewBox="0 0 44 36">
-  <g transform="translate(22 18.3) scale(0.62)" stroke="#000" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
-    <path d="M0 -26 L31.2 -8 L31.2 -2 L0 16 L-31.2 -2 L-31.2 -8 Z" fill="#000"/>
-    <path d="M-17.3 6 L-17.3 18 L0 28 L17.3 18 L17.3 6 M0 16 L0 28" fill="none"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="18" viewBox="0 0 48.9 40">
+  <!-- The big one's closed eyes would only blur at this size. -->
+  <path transform="translate(4.4 0)" fill="#000" fill-rule="evenodd" d="M16.5 2.5C28 1.5 38.5 8.5 38.3 17C38.1 21.2 34 21.4 30.6 20.9C24.4 20 20.2 24.4 20.4 30C20.6 35 17.5 37.8 12 37.5C4.2 37 1.8 29 2 20.5C2.2 10.5 6.5 3.4 16.5 2.5ZM23.6 30.6a7 7 0 1 0 14 0a7 7 0 1 0 -14 0ZM26.9 29.4a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0ZM31.7 29.4a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0Z"/>
 </svg>

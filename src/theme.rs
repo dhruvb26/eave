@@ -1,65 +1,65 @@
 //! Design tokens.
 //!
-//! The palette follows one rule: a single base color at a few opacity tiers,
-//! with color reserved for interactive elements.
+//! Everything is flat: solid fills and hairline borders, with no shadow, blur
+//! or highlight. The palette follows one rule in both its light and its dark
+//! form: a single base color at a few opacity tiers, with blue reserved for
+//! interactive elements.
 
 use std::time::Duration;
 
-use gpui::{Pixels, Rgba, SpringConfig, px, rgb, rgba};
+use gpui::{Pixels, Rgba, SpringConfig, Window, WindowAppearance, px, rgb, rgba};
 
-pub struct Theme;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Theme {
+    pub surface: Rgba,
+    pub surface_raised: Rgba,
+    pub border: Rgba,
+    pub text: Rgba,
+    pub text_muted: Rgba,
+    pub ink: Rgba,
+    pub accent: Rgba,
+    pub accent_pressed: Rgba,
+    /// Fill for a row under the pointer.
+    pub hover: Rgba,
+    pub slider_track: Rgba,
+}
 
 impl Theme {
-    pub fn surface() -> Rgba {
-        rgb(0x191918)
+    pub fn current(window: &Window) -> Self {
+        match window.appearance() {
+            WindowAppearance::Light | WindowAppearance::VibrantLight => Self::light(),
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => Self::dark(),
+        }
     }
 
-    pub fn surface_raised() -> Rgba {
-        rgb(0x31302e)
+    fn light() -> Self {
+        Self {
+            surface: rgb(0xffffff),
+            surface_raised: rgb(0xf6f5f4),
+            border: rgba(0x0000001a),
+            text: rgba(0x000000f2),
+            text_muted: rgba(0x0000008a),
+            ink: rgb(0x000000),
+            accent: rgb(0x097fe8),
+            accent_pressed: rgb(0x005bab),
+            hover: rgba(0x0000000d),
+            slider_track: rgba(0x0000001a),
+        }
     }
 
-    pub fn border() -> Rgba {
-        rgba(0xffffff14)
-    }
-
-    pub fn text() -> Rgba {
-        rgba(0xfffffff2)
-    }
-
-    pub fn text_muted() -> Rgba {
-        rgba(0xffffff8a)
-    }
-
-    pub fn accent() -> Rgba {
-        rgb(0x0075de)
-    }
-
-    /// Darkens glass just enough for light text to stay readable over a
-    /// bright window behind it.
-    pub fn glass_tint() -> Rgba {
-        rgba(0x00000038)
-    }
-
-    /// Fill for a row under the pointer.
-    pub fn hover() -> Rgba {
-        rgba(0xffffff0f)
-    }
-
-    pub fn slider_track() -> Rgba {
-        rgba(0xffffff24)
-    }
-
-    pub fn slider_thumb() -> Rgba {
-        rgb(0xffffff)
-    }
-
-    pub fn slider_thumb_pressed() -> Rgba {
-        rgb(0xdcdcdc)
-    }
-
-    /// Separates the knob from the filled track it sits on.
-    pub fn slider_thumb_border() -> Rgba {
-        rgba(0x00000040)
+    fn dark() -> Self {
+        Self {
+            surface: rgb(0x191918),
+            surface_raised: rgb(0x31302e),
+            border: rgba(0xffffff1a),
+            text: rgba(0xfffffff2),
+            text_muted: rgba(0xffffff8a),
+            ink: rgb(0xffffff),
+            accent: rgb(0x097fe8),
+            accent_pressed: rgb(0x0075de),
+            hover: rgba(0xffffff0f),
+            slider_track: rgba(0xffffff24),
+        }
     }
 }
 

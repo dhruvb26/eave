@@ -4,16 +4,26 @@
 //! visible sign that it is running, and the way to quit it.
 
 use anyhow::{Context as _, Result, anyhow};
+use futures::channel::mpsc;
 use objc2::{
-    AnyThread as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
-    runtime::NSObject, sel,
+    AnyThread as _, DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    rc::Retained, runtime::NSObject, sel,
 };
 use objc2_app_kit::{
     NSControlStateValueOff, NSControlStateValueOn, NSImage, NSMenu, NSMenuItem, NSStatusBar,
     NSStatusItem, NSVariableStatusItemLength,
 };
-use objc2_foundation::{NSData, NSObjectProtocol, ns_string};
+use objc2_foundation::{NSData, NSObjectProtocol, NSString, ns_string};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
+
+use crate::settings::Appearance;
+
+/// A menu item's tag is its index here.
+const APPEARANCES: [(Appearance, &str); 3] = [
+    (Appearance::System, "System"),
+    (Appearance::Light, "Light"),
+    (Appearance::Dark, "Dark"),
+];
 
 const ICON_SVG: &[u8] = include_bytes!("../assets/menu_bar_icon.svg");
 
@@ -25,7 +35,10 @@ pub struct MenuBarItem {
 }
 
 impl MenuBarItem {
-    pub fn install() -> Result<Self> {
+    pub fn install(
+        appearance: Appearance,
+        appearance_sender: mpsc::UnboundedSender<Appearance>,
+    ) -> Result<Self> {
         let main_thread =
             MainThreadMarker::new().context("AppKit must be used on the main thread")?;
         let status_item =
@@ -41,7 +54,7 @@ impl MenuBarItem {
             .context("menu bar item has no button")?
             .setImage(Some(&icon));
 
-        let actions = MenuActions::new(main_thread);
+        let actions = MenuActions::new(main_thread, appearance_sender);
         let menu = NSMenu::new(main_thread);
 
         // SAFETY: `actions` implements this selector and outlives the item.
@@ -56,6 +69,7 @@ impl MenuBarItem {
             item
         };
         show_launch_at_login_state(&launch_at_login_item);
+        menu.addItem(&appearance_item(appearance, &actions, main_thread));
         menu.addItem(&launch_at_login_item);
         menu.addItem(&NSMenuItem::separatorItem(main_thread));
 
@@ -85,6 +99,38 @@ impl Drop for MenuBarItem {
     }
 }
 
+fn appearance_item(
+    current: Appearance,
+    actions: &MenuActions,
+    main_thread: MainThreadMarker,
+) -> Retained<NSMenuItem> {
+    let submenu = NSMenu::new(main_thread);
+    for (tag, (appearance, title)) in (0..).zip(APPEARANCES) {
+        // SAFETY: `actions` implements this selector and outlives the item.
+        let item = unsafe {
+            let item = NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(main_thread),
+                &NSString::from_str(title),
+                Some(sel!(chooseAppearance:)),
+                ns_string!(""),
+            );
+            item.setTarget(Some(actions));
+            item
+        };
+        item.setTag(tag);
+        item.setState(if appearance == current {
+            NSControlStateValueOn
+        } else {
+            NSControlStateValueOff
+        });
+        submenu.addItem(&item);
+    }
+    let item = NSMenuItem::new(main_thread);
+    item.setTitle(ns_string!("Appearance"));
+    item.setSubmenu(Some(&submenu));
+    item
+}
+
 /// Shows a checkmark if the system will start the app at login. Read from the
 /// system each time, because the person can change it in System Settings.
 fn show_launch_at_login_state(item: &NSMenuItem) {
@@ -96,11 +142,12 @@ fn show_launch_at_login_state(item: &NSMenuItem) {
 }
 
 define_class!(
-    // SAFETY: NSObject has no subclassing requirements, and this type adds
-    // no state of its own and does not implement `Drop`.
+    // SAFETY: NSObject has no subclassing requirements, and this type does
+    // not implement `Drop`.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "EaveMenuActions"]
+    #[ivars = mpsc::UnboundedSender<Appearance>]
     struct MenuActions;
 
     impl MenuActions {
@@ -112,14 +159,41 @@ define_class!(
             }
             show_launch_at_login_state(item);
         }
+
+        #[unsafe(method(chooseAppearance:))]
+        fn choose_appearance(&self, chosen: &NSMenuItem) {
+            let tag = chosen.tag();
+            let Some((appearance, _)) = usize::try_from(tag)
+                .ok()
+                .and_then(|index| APPEARANCES.get(index))
+            else {
+                return;
+            };
+            // SAFETY: the menu is alive, as one of its items was just clicked.
+            if let Some(menu) = unsafe { chosen.menu() } {
+                for item in menu.itemArray() {
+                    item.setState(if item.tag() == tag {
+                        NSControlStateValueOn
+                    } else {
+                        NSControlStateValueOff
+                    });
+                }
+            }
+            if let Err(error) = self.ivars().unbounded_send(*appearance) {
+                log::error!("appearance could not be changed: {error}");
+            }
+        }
     }
 
     unsafe impl NSObjectProtocol for MenuActions {}
 );
 
 impl MenuActions {
-    fn new(main_thread: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(main_thread).set_ivars(());
+    fn new(
+        main_thread: MainThreadMarker,
+        appearance_sender: mpsc::UnboundedSender<Appearance>,
+    ) -> Retained<Self> {
+        let this = Self::alloc(main_thread).set_ivars(appearance_sender);
         // SAFETY: `init` is NSObject's designated initializer.
         unsafe { msg_send![super(this), init] }
     }

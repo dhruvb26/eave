@@ -1,4 +1,4 @@
-//! A horizontal slider drawn in the style of the system's.
+//! A flat horizontal slider.
 
 use std::rc::Rc;
 
@@ -13,12 +13,11 @@ use crate::theme::Theme;
 const SLIDER_HEIGHT: Pixels = px(20.0);
 const SLIDER_TRACK_HEIGHT: Pixels = px(4.0);
 /// The thumb is a vertical bar: narrow, so it marks an exact spot on the track.
-const SLIDER_THUMB_WIDTH: Pixels = px(6.0);
-const SLIDER_THUMB_HEIGHT: Pixels = px(16.0);
+const SLIDER_THUMB_WIDTH: Pixels = px(4.0);
+const SLIDER_THUMB_HEIGHT: Pixels = px(14.0);
 /// How far from the thumb's center a press still grabs it rather than jumping
 /// the value to the pointer. Wider than the bar, which is too thin to aim at.
 const SLIDER_THUMB_GRAB_REACH: Pixels = px(10.0);
-const SLIDER_THUMB_BORDER_WIDTH: Pixels = px(0.5);
 /// Fraction of the track covered by one line of a stepped scroll wheel.
 const SLIDER_SCROLL_LINE_STEP: f32 = 0.02;
 
@@ -80,6 +79,7 @@ impl SliderTrack {
 
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = Theme::current(window);
         let state = window.use_keyed_state(self.id, cx, |_, _| SliderState::default());
         let value = self.value;
         let on_change = self.on_change;
@@ -112,25 +112,19 @@ impl RenderOnce for Slider {
                     ),
                     size(SLIDER_THUMB_WIDTH, SLIDER_THUMB_HEIGHT),
                 );
-                // As in the system slider, the knob keeps its size and only
-                // darkens while it is held.
-                let thumb_color = if is_dragging {
-                    Theme::slider_thumb_pressed()
+                let fill_color = if is_dragging {
+                    theme.accent_pressed
                 } else {
-                    Theme::slider_thumb()
+                    theme.accent
                 };
                 window.paint_quad(
-                    fill(track_bounds, Theme::slider_track())
-                        .corner_radii(SLIDER_TRACK_HEIGHT / 2.0),
+                    fill(track_bounds, theme.slider_track).corner_radii(SLIDER_TRACK_HEIGHT / 2.0),
                 );
                 window.paint_quad(
-                    fill(fill_bounds, Theme::accent()).corner_radii(SLIDER_TRACK_HEIGHT / 2.0),
+                    fill(fill_bounds, fill_color).corner_radii(SLIDER_TRACK_HEIGHT / 2.0),
                 );
                 window.paint_quad(
-                    fill(thumb_bounds, thumb_color)
-                        .corner_radii(SLIDER_THUMB_WIDTH / 2.0)
-                        .border_widths(SLIDER_THUMB_BORDER_WIDTH)
-                        .border_color(Theme::slider_thumb_border()),
+                    fill(thumb_bounds, fill_color).corner_radii(SLIDER_THUMB_WIDTH / 2.0),
                 );
 
                 let Some(on_change) = on_change else {

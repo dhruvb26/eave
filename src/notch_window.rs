@@ -6,14 +6,8 @@
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Pixels, Point, Size, Window, point, px, size};
 use objc2::{MainThreadMarker, rc::Retained};
-use objc2_app_kit::{
-    NSAppearance, NSAppearanceCustomization as _, NSAppearanceNameDarkAqua,
-    NSAutoresizingMaskOptions, NSEvent, NSScreen, NSView, NSVisualEffectBlendingMode,
-    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow,
-    NSWindowOrderingMode, NSWindowStyleMask,
-};
+use objc2_app_kit::{NSEvent, NSScreen, NSView, NSWindow, NSWindowStyleMask};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
-use objc2_quartz_core::kCACornerCurveContinuous;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 const FALLBACK_PILL_WIDTH: f64 = 200.0;
@@ -94,90 +88,6 @@ pub fn pointer_offset_from_top_center(window: &Window) -> Result<Point<Pixels>> 
         px((pointer.x - center_x) as f32),
         px((top - pointer.y) as f32),
     ))
-}
-
-/// A pane of frosted glass placed behind part of the window: it blurs
-/// whatever is on screen behind it, and is otherwise flat, with no shadow,
-/// highlight or depth.
-///
-/// GPUI draws into a transparent layer, so wherever the UI leaves pixels
-/// clear, this pane shows through. Dropping it removes the pane.
-pub struct GlassBackdrop {
-    view: Retained<NSVisualEffectView>,
-}
-
-impl GlassBackdrop {
-    pub fn attach(window: &Window) -> Result<Self> {
-        let main_thread =
-            MainThreadMarker::new().context("AppKit must be used on the main thread")?;
-        let ns_window = ns_window(window)?;
-        let content_view = ns_window
-            .contentView()
-            .context("window has no content view")?;
-
-        // The panel's text is light, so the glass must stay dark whatever
-        // the system appearance is.
-        // SAFETY: the appearance name is a constant provided by AppKit.
-        let dark_appearance = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua });
-        ns_window.setAppearance(dark_appearance.as_deref());
-
-        let view = NSVisualEffectView::new(main_thread);
-        view.setMaterial(NSVisualEffectMaterial::HUDWindow);
-        view.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-        // The window never becomes active, and an inactive pane would turn opaque.
-        view.setState(NSVisualEffectState::Active);
-        view.setWantsLayer(true);
-        view.setHidden(true);
-        // Keeps the pane centered and at the same distance from the top
-        // while the window is resized around it.
-        view.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewMinXMargin
-                | NSAutoresizingMaskOptions::ViewMaxXMargin
-                | NSAutoresizingMaskOptions::ViewMinYMargin,
-        );
-        content_view.addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Below, None);
-        Ok(Self { view })
-    }
-
-    /// Shows the pane horizontally centered, `top` below the window's top edge.
-    pub fn show(&self, top: Pixels, pane_size: Size<Pixels>, corner_radius: Pixels, opacity: f32) {
-        // SAFETY: the pane is only ever added to a window's content view,
-        // which the window keeps alive for as long as the pane is in it.
-        let Some(container) = (unsafe { self.view.superview() }) else {
-            return;
-        };
-        let container_size = container.bounds().size;
-        let width = f64::from(f32::from(pane_size.width));
-        let height = f64::from(f32::from(pane_size.height));
-        let top = f64::from(f32::from(top));
-        // AppKit measures upward from the bottom edge.
-        self.view.setFrame(NSRect::new(
-            NSPoint::new(
-                (container_size.width - width) / 2.0,
-                container_size.height - top - height,
-            ),
-            NSSize::new(width, height),
-        ));
-        if let Some(layer) = self.view.layer() {
-            layer.setCornerRadius(f64::from(f32::from(corner_radius)));
-            // The smooth corner shape the system uses for its own panels.
-            // SAFETY: the curve name is a constant provided by Core Animation.
-            layer.setCornerCurve(unsafe { kCACornerCurveContinuous });
-            layer.setMasksToBounds(true);
-        }
-        self.view.setAlphaValue(f64::from(opacity.clamp(0.0, 1.0)));
-        self.view.setHidden(false);
-    }
-
-    pub fn hide(&self) {
-        self.view.setHidden(true);
-    }
-}
-
-impl Drop for GlassBackdrop {
-    fn drop(&mut self) {
-        self.view.removeFromSuperview();
-    }
 }
 
 /// AppKit reports frame and style changes to GPUI synchronously, and GPUI handles

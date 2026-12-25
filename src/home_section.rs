@@ -22,7 +22,8 @@ impl PanelSection for HomeSection {
 }
 
 impl Render for HomeSection {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::current(window);
         let now = Local::now();
         div()
             .h(HEIGHT)
@@ -34,13 +35,13 @@ impl Render for HomeSection {
             .child(
                 div()
                     .text_size(TextSize::LABEL)
-                    .text_color(Theme::text())
+                    .text_color(theme.text)
                     .child("Hey there!"),
             )
             .child(
                 div()
                     .text_size(TextSize::MICRO)
-                    .text_color(Theme::text_muted())
+                    .text_color(theme.text_muted)
                     .child(now.format("%A, %-d %B").to_string()),
             )
     }

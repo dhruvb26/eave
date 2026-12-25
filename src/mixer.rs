@@ -11,7 +11,7 @@ use std::{
 use audio::{AudioApp, TapMode, TapSession};
 use gpui::{App, AppContext as _, Context, Entity, Image, ImageFormat, Subscription, Task};
 
-use crate::settings::Settings;
+use crate::settings::{Appearance, Settings};
 
 /// How often the audio system is asked which apps exist.
 const APP_REFRESH_INTERVAL: Duration = Duration::from_millis(250);
@@ -208,6 +208,13 @@ impl Mixer {
         self.sync_session(app, Instant::now(), cx);
         self.save_soon(cx);
         cx.notify();
+    }
+
+    /// Remembers the choice. It has no bearing on audio, but the mixer is what
+    /// writes the settings file, and a second writer would undo its changes.
+    pub fn remember_appearance(&mut self, appearance: Appearance, cx: &mut Context<Self>) {
+        self.settings.appearance = appearance;
+        self.save_soon(cx);
     }
 
     fn repeat(

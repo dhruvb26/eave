@@ -18,9 +18,13 @@ AppKit and CoreAudio directly through `objc2`.
     next app forward, scroll over it to change the front app's volume.
   - Click an app's name to mute it.
   - Volumes and mutes are remembered per app between launches.
-- **A small bot** to the left of the panel, whose eyes brighten while audio
-  plays.
-- **Menu bar item** with Launch at Login and Quit. The app has no Dock icon.
+- **A sheltering pair** to the left of the panel: a big sleepy shape and the
+  small dot it looks after. They dance while audio plays and both doze off when
+  everything is muted. Each time the panel opens, the dot is either blue or the
+  same color as the big one.
+- **Light and dark**, following the system unless you pick one from the menu
+  bar item.
+- **Menu bar item** with Appearance, Launch at Login and Quit. The app has no Dock icon.
 
 ## Requirements
 
@@ -59,17 +63,18 @@ self-signed code signing certificate is worth creating once. Set
 ```
 src/
   main.rs            startup, settings, window
-  panel.rs           the notch trigger, the panel and its sections, the bot
+  panel.rs           the notch trigger, the panel and its sections
+  avatar.rs          the pair beside the panel
   home_section.rs    greeting and date
   audio_section.rs   per-app volume controls
   mixer.rs           which apps are playing and how loud each should be
   slider.rs          the volume slider
   menu_bar.rs        menu bar item, launch at login
-  notch_window.rs    notch geometry, window placement, frosted backdrop
+  notch_window.rs    notch geometry, window placement
   settings.rs        what is remembered between launches
-  theme.rs           colors, motion, type sizes
+  theme.rs           light and dark colors, motion, type sizes
 audio/               CoreAudio: process list, taps, realtime callback
-assets/              icons and the bot's drawings
+assets/              app and menu bar icons
 script/              bundle and install
 ```
 

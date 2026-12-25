@@ -7,27 +7,24 @@
 //! below, and grows once to hold the panel when it opens.
 //!
 //! The panel knows nothing about what it shows: it stacks [`PanelSection`]s.
-//! A small bot sits to its left, with no backing.
+//! A small mascot sits to its left, with no backing.
 
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use gpui::{
-    Animation, AnimationExt as _, AnyView, App, Context, Entity, Image, ImageFormat, IntoElement,
-    Pixels, Point, Render, SharedString, Size, SpringConfig, SpringState, Subscription, Task,
-    Window, div, ease_in_out, img, prelude::*, px, size,
+    AnyView, App, Context, Entity, FontWeight, IntoElement, Pixels, Point, Render, SharedString,
+    Size, SpringConfig, SpringState, Subscription, Task, Window, div, prelude::*, px, size,
 };
 
 use crate::{
-    notch_window::{self, GlassBackdrop, NotchGeometry},
+    avatar::{AVATAR_SIZE, Avatar},
+    notch_window::{self, NotchGeometry},
     theme::{Motion, TextSize, Theme},
 };
 
 const PANEL_WIDTH: Pixels = px(360.0);
-pub const PANEL_RADIUS: Pixels = px(24.0);
-pub const PANEL_PADDING: Pixels = px(8.0);
+pub const PANEL_RADIUS: Pixels = px(12.0);
+pub const PANEL_PADDING: Pixels = px(6.0);
 /// The room a hairline between two sections takes, the space around it included.
 const SECTION_DIVIDER_HEIGHT: Pixels = px(9.0);
 const SECTION_TITLE_HEIGHT: Pixels = px(22.0);
@@ -39,12 +36,7 @@ const PANEL_GAP: Pixels = px(8.0);
 const PANEL_MARGIN: Pixels = px(8.0);
 /// How far above its resting place the panel starts while it fades in.
 const PANEL_RISE: Pixels = px(8.0);
-/// The bot is centered in a square this size, as tall as a one-row panel.
-const AVATAR_AREA_SIZE: Pixels = px(52.0);
-const AVATAR_SIZE: Pixels = px(40.0);
 const AVATAR_GAP: Pixels = px(8.0);
-/// How brightly the bot's eyes glow while no section is active.
-const AVATAR_RESTING_GLOW: f32 = 0.55;
 /// One display frame at 60 Hz, so the panel starts closing within a frame of
 /// the pointer leaving.
 const POINTER_WATCH_INTERVAL: Duration = Duration::from_millis(16);
@@ -62,6 +54,17 @@ const REVEAL_REST_DISTANCE: f32 = 0.5;
 /// shows as a pause in the motion rather than a jump.
 const MAX_FRAME_DURATION: Duration = Duration::from_millis(50);
 
+/// What is going on in the panel, which the mascot acts out. In rising order:
+/// the panel is as busy as its busiest section.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Activity {
+    #[default]
+    Quiet,
+    /// Something is playing, but none of it can be heard.
+    Muted,
+    Playing,
+}
+
 /// One part of the panel, such as the audio controls. Sections are stacked
 /// top to bottom with a hairline between them.
 pub trait PanelSection: Render {
@@ -77,9 +80,8 @@ pub trait PanelSection: Render {
         None
     }
 
-    /// Whether the section has something going on right now.
-    fn is_active(&self, _cx: &App) -> bool {
-        false
+    fn activity(&self, _cx: &App) -> Activity {
+        Activity::Quiet
     }
 }
 
@@ -87,7 +89,7 @@ struct Section {
     view: AnyView,
     title: Option<SharedString>,
     height: Box<dyn Fn(&App) -> Pixels>,
-    is_active: Box<dyn Fn(&App) -> bool>,
+    activity: Box<dyn Fn(&App) -> Activity>,
     _subscription: Subscription,
 }
 
@@ -100,27 +102,13 @@ pub struct NotchView {
     /// The window size last asked of AppKit.
     window_size: Size<Pixels>,
     pointer_watch_task: Option<Task<()>>,
-    /// The frosted glass the panel sits on. `None` if it could not be set up,
-    /// in which case the panel is drawn solid.
-    glass: Option<GlassBackdrop>,
-    avatar_idle: Arc<Image>,
-    avatar_active: Arc<Image>,
-    is_avatar_active: bool,
-    /// Whether the bot changed state while the panel was open, in which case
-    /// it fades between its two looks rather than appearing in the new one.
-    has_avatar_changed: bool,
+    avatar: Entity<Avatar>,
 }
 
 impl NotchView {
-    pub fn new(geometry: NotchGeometry, window: &mut Window) -> Self {
-        let glass = match GlassBackdrop::attach(window) {
-            Ok(glass) => Some(glass),
-            Err(error) => {
-                log::error!("panel will be drawn without glass: {error:#}");
-                None
-            }
-        };
-        let avatar_image = |svg: &[u8]| Arc::new(Image::from_bytes(ImageFormat::Svg, svg.to_vec()));
+    pub fn new(geometry: NotchGeometry, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+            .detach();
         Self {
             geometry,
             sections: Vec::new(),
@@ -132,11 +120,7 @@ impl NotchView {
             last_frame_at: None,
             window_size: geometry.collapsed_size,
             pointer_watch_task: None,
-            glass,
-            avatar_idle: avatar_image(include_bytes!("../assets/avatar_idle.svg")),
-            avatar_active: avatar_image(include_bytes!("../assets/avatar_active.svg")),
-            is_avatar_active: false,
-            has_avatar_changed: false,
+            avatar: Avatar::new(cx),
         }
     }
 
@@ -149,7 +133,7 @@ impl NotchView {
             title: section.read(cx).title(),
             view: section.into(),
             height: Box::new(move |cx| section_for_height.read(cx).height(cx)),
-            is_active: Box::new(move |cx| section_for_activity.read(cx).is_active(cx)),
+            activity: Box::new(move |cx| section_for_activity.read(cx).activity(cx)),
             _subscription: subscription,
         });
         cx.notify();
@@ -194,29 +178,15 @@ impl NotchView {
         self.panel_top() - PANEL_RISE * (1.0 - openness)
     }
 
-    /// Keeps the glass under the panel as the panel moves, fades and resizes.
-    fn place_glass(&self, openness: f32, cx: &App) {
-        let Some(glass) = &self.glass else {
-            return;
-        };
-        if openness > 0.0 {
-            glass.show(
-                self.panel_top_at(openness),
-                size(PANEL_WIDTH, self.panel_height(cx)),
-                PANEL_RADIUS,
-                openness,
-            );
-        } else {
-            glass.hide();
-        }
-    }
-
-    fn update_avatar(&mut self, cx: &App) {
-        let is_active = self.sections.iter().any(|section| (section.is_active)(cx));
-        if is_active != self.is_avatar_active {
-            self.is_avatar_active = is_active;
-            self.has_avatar_changed = self.is_open;
-        }
+    fn update_avatar(&self, cx: &mut Context<Self>) {
+        let activity = self
+            .sections
+            .iter()
+            .map(|section| (section.activity)(cx))
+            .max()
+            .unwrap_or_default();
+        self.avatar
+            .update(cx, |avatar, cx| avatar.set_activity(activity, cx));
     }
 
     fn spring(&self) -> (SpringConfig, f32) {
@@ -266,9 +236,9 @@ impl NotchView {
             self.notch_size()
         } else {
             // The panel stays centered under the notch, so the room made for
-            // the bot on the left is matched on the right.
+            // the mascot on the left is matched on the right.
             size(
-                PANEL_WIDTH + (AVATAR_AREA_SIZE + AVATAR_GAP + PANEL_MARGIN) * 2.0,
+                PANEL_WIDTH + (AVATAR_SIZE + AVATAR_GAP + PANEL_MARGIN) * 2.0,
                 self.panel_top() + self.panel_height(cx) + PANEL_MARGIN,
             )
         };
@@ -334,8 +304,8 @@ impl NotchView {
 
     fn is_over_panel(&self, pointer: Point<Pixels>, cx: &App) -> bool {
         let top = self.panel_top();
-        // The bot counts as part of the panel.
-        let left = -PANEL_WIDTH / 2.0 - AVATAR_GAP - AVATAR_AREA_SIZE;
+        // The mascot counts as part of the panel.
+        let left = -PANEL_WIDTH / 2.0 - AVATAR_GAP - AVATAR_SIZE;
         pointer.x >= left - POINTER_SLOP
             && pointer.x <= PANEL_WIDTH / 2.0 + POINTER_SLOP
             && pointer.y >= top - POINTER_SLOP
@@ -345,100 +315,70 @@ impl NotchView {
     fn set_open(&mut self, is_open: bool, cx: &mut Context<Self>) {
         if self.is_open != is_open {
             log::debug!("panel open: {is_open}");
-            self.is_open = is_open;
-            if !is_open {
-                self.has_avatar_changed = false;
+            // Reopening a panel that is still closing must not recolor the dot
+            // in plain sight.
+            if is_open && self.is_at_rest() {
+                self.avatar
+                    .update(cx, |avatar, cx| avatar.pick_dot_color(cx));
             }
+            self.is_open = is_open;
             cx.notify();
         }
     }
 
-    fn render_panel(&self, openness: f32, cx: &App) -> impl IntoElement {
+    fn render_panel(&self, openness: f32, theme: Theme, cx: &App) -> impl IntoElement {
         div()
             .absolute()
             .top(self.panel_top_at(openness))
-            .left(PANEL_MARGIN + AVATAR_AREA_SIZE + AVATAR_GAP)
+            .left(PANEL_MARGIN + AVATAR_SIZE + AVATAR_GAP)
             .w(PANEL_WIDTH)
             .flex()
             .flex_col()
             .p(PANEL_PADDING)
             .rounded(PANEL_RADIUS)
             .border_1()
-            .border_color(Theme::border())
-            .bg(if self.glass.is_some() {
-                Theme::glass_tint()
-            } else {
-                Theme::surface()
-            })
+            .border_color(theme.border)
+            .bg(theme.surface)
             .opacity(openness.clamp(0.0, 1.0))
-            .children(
-                self.visible_sections(cx)
-                    .enumerate()
-                    .flat_map(|(index, (section, _))| {
-                        let divider = (index > 0).then(|| {
-                            div()
-                                .h(SECTION_DIVIDER_HEIGHT)
-                                .flex()
-                                .flex_none()
-                                .items_center()
-                                .child(div().h(px(1.0)).w_full().bg(Theme::border()))
-                                .into_any_element()
-                        });
-                        let title = section.title.clone().map(|title| {
-                            div()
-                                .h(SECTION_TITLE_HEIGHT)
-                                .px(SECTION_TITLE_INSET)
-                                .flex()
-                                .flex_none()
-                                .items_center()
-                                .text_size(TextSize::MICRO)
-                                .text_color(Theme::text_muted())
-                                .child(title)
-                                .into_any_element()
-                        });
-                        divider
-                            .into_iter()
-                            .chain(title)
-                            .chain([section.view.clone().into_any_element()])
-                    }),
-            )
+            .children(self.visible_sections(cx).enumerate().flat_map(
+                move |(index, (section, _))| {
+                    let divider = (index > 0).then(|| {
+                        div()
+                            .h(SECTION_DIVIDER_HEIGHT)
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .child(div().h(px(1.0)).w_full().bg(theme.border))
+                            .into_any_element()
+                    });
+                    let title = section.title.clone().map(|title| {
+                        div()
+                            .h(SECTION_TITLE_HEIGHT)
+                            .px(SECTION_TITLE_INSET)
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .text_size(TextSize::MICRO)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.text_muted)
+                            .child(title)
+                            .into_any_element()
+                    });
+                    divider
+                        .into_iter()
+                        .chain(title)
+                        .chain([section.view.clone().into_any_element()])
+                },
+            ))
     }
 
     fn render_avatar(&self, openness: f32) -> impl IntoElement {
-        let is_active = self.is_avatar_active;
-        let layer = |image: &Arc<Image>| img(image.clone()).absolute().size(AVATAR_SIZE);
-        let lit = layer(&self.avatar_active);
-        let lit = if self.has_avatar_changed {
-            // The id changes with the state, which restarts the fade.
-            lit.with_animation(
-                ("avatar-fade", u64::from(is_active)),
-                Animation::new(Motion::STANDARD).with_easing(ease_in_out),
-                move |lit, progress| {
-                    let rise = if is_active { progress } else { 1.0 - progress };
-                    lit.opacity(AVATAR_RESTING_GLOW + (1.0 - AVATAR_RESTING_GLOW) * rise)
-                },
-            )
-            .into_any_element()
-        } else {
-            lit.opacity(if is_active { 1.0 } else { AVATAR_RESTING_GLOW })
-                .into_any_element()
-        };
-        let bot = div()
-            .relative()
-            .size(AVATAR_SIZE)
-            .child(layer(&self.avatar_idle))
-            .child(lit);
-
         div()
             .absolute()
             .top(self.panel_top_at(openness))
             .left(PANEL_MARGIN)
-            .size(AVATAR_AREA_SIZE)
-            .flex()
-            .items_center()
-            .justify_center()
             .opacity(openness.clamp(0.0, 1.0))
-            .child(bot)
+            .child(self.avatar.clone())
     }
 }
 
@@ -447,7 +387,6 @@ impl Render for NotchView {
         self.advance_animation(window, cx);
         self.update_avatar(cx);
         let openness = self.reveal.position / REVEAL_OPEN;
-        self.place_glass(openness, cx);
 
         // The whole window listens for the pointer, but only the notch at its
         // top opens the panel; see `pointer_entered`.
@@ -462,7 +401,7 @@ impl Render for NotchView {
             }))
             .when(openness > 0.0, |root| {
                 root.child(self.render_avatar(openness))
-                    .child(self.render_panel(openness, cx))
+                    .child(self.render_panel(openness, Theme::current(window), cx))
             })
     }
 }

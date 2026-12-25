@@ -11,6 +11,15 @@ use serde::{Deserialize, Serialize};
 
 const CURRENT_VERSION: u32 = 1;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     /// Lets a later release recognize and migrate an older file.
@@ -26,6 +35,8 @@ pub struct Settings {
     /// has no visible presence until the pointer reaches the notch.
     #[serde(default = "default_show_in_menu_bar")]
     pub show_in_menu_bar: bool,
+    #[serde(default)]
+    pub appearance: Appearance,
 }
 
 fn default_show_in_menu_bar() -> bool {
@@ -39,6 +50,7 @@ impl Default for Settings {
             volumes: BTreeMap::new(),
             muted: BTreeSet::new(),
             show_in_menu_bar: default_show_in_menu_bar(),
+            appearance: Appearance::default(),
         }
     }
 }
@@ -111,6 +123,7 @@ mod tests {
         let path = scratch_path("roundtrip");
         let mut settings = Settings::default();
         settings.volumes.insert("com.apple.Music".into(), 0.25);
+        settings.appearance = Appearance::Light;
         settings.save(&path)?;
         assert_eq!(Settings::load(&path)?, settings);
         Ok(())
@@ -120,6 +133,13 @@ mod tests {
     fn settings_from_before_the_menu_bar_option_show_the_icon() -> Result<()> {
         let settings: Settings = serde_json::from_str(r#"{ "version": 1, "volumes": {} }"#)?;
         assert!(settings.show_in_menu_bar);
+        Ok(())
+    }
+
+    #[test]
+    fn settings_from_before_the_appearance_option_follow_the_system() -> Result<()> {
+        let settings: Settings = serde_json::from_str(r#"{ "version": 1, "volumes": {} }"#)?;
+        assert_eq!(settings.appearance, Appearance::System);
         Ok(())
     }
 

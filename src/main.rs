@@ -4,6 +4,7 @@
 #![deny(unsafe_code)]
 
 mod audio_section;
+mod avatar;
 mod home_section;
 #[allow(unsafe_code)]
 mod menu_bar;
@@ -20,8 +21,8 @@ use std::{path::PathBuf, thread};
 use anyhow::Result;
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    ActivationPolicy, App, AppContext as _, Bounds, TaskExt as _, WindowBackgroundAppearance,
-    WindowBounds, WindowKind, WindowOptions,
+    ActivationPolicy, App, AppContext as _, Bounds, Entity, TaskExt as _, WindowAppearance,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
 };
 
 use audio_section::AudioSection;
@@ -30,7 +31,7 @@ use menu_bar::MenuBarItem;
 use mixer::Mixer;
 use notch_window::NotchGeometry;
 use panel::NotchView;
-use settings::Settings;
+use settings::{Appearance, Settings};
 use signal_hook::{
     consts::{SIGHUP, SIGINT, SIGTERM},
     iterator::Signals,
@@ -52,10 +53,12 @@ fn main() -> Result<()> {
 
     gpui_platform::application().run(move |cx: &mut App| {
         quit_on_termination_signal(termination_signals, cx);
+        apply_appearance(settings.appearance, cx);
+        let (appearance_sender, appearance_choices) = mpsc::unbounded();
         if settings.show_in_menu_bar {
-            show_menu_bar_item(cx);
+            show_menu_bar_item(settings.appearance, appearance_sender, cx);
         }
-        if let Err(error) = open_notch_panel(settings, settings_path, cx) {
+        if let Err(error) = open_notch_panel(settings, settings_path, appearance_choices, cx) {
             log::error!("failed to open notch panel: {error:#}");
             cx.quit();
         }
@@ -92,6 +95,30 @@ fn quit_on_termination_signal(mut signals: mpsc::UnboundedReceiver<i32>, cx: &mu
     .detach();
 }
 
+fn apply_appearance(appearance: Appearance, cx: &App) {
+    cx.set_window_appearance(match appearance {
+        Appearance::System => None,
+        Appearance::Light => Some(WindowAppearance::Light),
+        Appearance::Dark => Some(WindowAppearance::Dark),
+    });
+}
+
+fn follow_appearance_choices(
+    mut choices: mpsc::UnboundedReceiver<Appearance>,
+    mixer: Entity<Mixer>,
+    cx: &mut App,
+) {
+    cx.spawn(async move |cx| {
+        while let Some(appearance) = choices.next().await {
+            cx.update(|cx| {
+                apply_appearance(appearance, cx);
+                mixer.update(cx, |mixer, cx| mixer.remember_appearance(appearance, cx));
+            });
+        }
+    })
+    .detach();
+}
+
 /// Keeps the menu bar item alive for as long as the app runs.
 struct MenuBarItemHandle(
     #[expect(dead_code, reason = "held only to keep the item installed")] MenuBarItem,
@@ -99,8 +126,12 @@ struct MenuBarItemHandle(
 
 impl gpui::Global for MenuBarItemHandle {}
 
-fn show_menu_bar_item(cx: &mut App) {
-    match MenuBarItem::install() {
+fn show_menu_bar_item(
+    appearance: Appearance,
+    appearance_sender: mpsc::UnboundedSender<Appearance>,
+    cx: &mut App,
+) {
+    match MenuBarItem::install(appearance, appearance_sender) {
         Ok(menu_bar_item) => cx.set_global(MenuBarItemHandle(menu_bar_item)),
         Err(error) => log::error!("failed to show menu bar item: {error:#}"),
     }
@@ -126,6 +157,7 @@ fn load_settings() -> (Settings, Option<PathBuf>) {
 fn open_notch_panel(
     settings: Settings,
     settings_path: Option<PathBuf>,
+    appearance_choices: mpsc::UnboundedReceiver<Appearance>,
     cx: &mut App,
 ) -> Result<()> {
     let geometry = NotchGeometry::detect()?;
@@ -157,10 +189,11 @@ fn open_notch_panel(
         // Dock icon, so the choice to stay out of the Dock is made afterwards.
         cx.set_activation_policy(ActivationPolicy::Accessory);
         let mixer = Mixer::new(settings, settings_path, cx);
+        follow_appearance_choices(appearance_choices, mixer.clone(), cx);
         let home_section = cx.new(|_| HomeSection);
         let audio_section = AudioSection::new(mixer, cx);
         cx.new(|cx| {
-            let mut view = NotchView::new(geometry, window);
+            let mut view = NotchView::new(geometry, window, cx);
             view.add_section(home_section, cx);
             view.add_section(audio_section, cx);
             view

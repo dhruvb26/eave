@@ -7,13 +7,13 @@
 
 use audio::AudioApp;
 use gpui::{
-    Animation, AnimationExt as _, App, Context, Entity, IntoElement, Pixels, Render,
-    ScrollEvent, SharedString, Subscription, Window, div, ease_in_out, img, prelude::*, px,
+    Animation, AnimationExt as _, App, Context, Entity, IntoElement, Pixels, Render, ScrollEvent,
+    SharedString, Subscription, Window, div, ease_in_out, img, prelude::*, px,
 };
 
 use crate::{
     mixer::{MAX_VOLUME, Mixer},
-    panel::{PANEL_PADDING, PANEL_RADIUS, PanelSection},
+    panel::{Activity, PANEL_PADDING, PANEL_RADIUS, PanelSection},
     slider::Slider,
     theme::{Motion, Radius, TextSize, Theme},
 };
@@ -68,7 +68,12 @@ impl AudioSection {
     }
 
     /// The apps' icons, overlapping, with the front app's on top at the left.
-    fn render_stack(apps: &[AudioApp], front_index: usize, mixer: &Mixer) -> impl IntoElement {
+    fn render_stack(
+        apps: &[AudioApp],
+        front_index: usize,
+        mixer: &Mixer,
+        theme: Theme,
+    ) -> impl IntoElement {
         let shown_count = apps.len().min(MAX_STACKED_ICONS);
         let hidden_count = apps.len() - shown_count;
         // Front first, then the rest in the order clicking brings them forward.
@@ -97,28 +102,28 @@ impl AudioSection {
                             .top_0()
                             .left(STACK_OFFSET * depth as f32)
                             .when(depth > 0, |icon| icon.opacity(STACK_BACK_OPACITY))
-                            .child(render_icon(app, mixer))
+                            .child(render_icon(app, mixer, theme))
                     })),
             )
             .when(hidden_count > 0, |stack| {
                 stack.child(
                     div()
                         .text_size(TextSize::MICRO)
-                        .text_color(Theme::text_muted())
+                        .text_color(theme.text_muted)
                         .child(format!("+{hidden_count}")),
                 )
             })
     }
 }
 
-fn render_icon(app: &AudioApp, mixer: &Mixer) -> impl IntoElement + use<> {
+fn render_icon(app: &AudioApp, mixer: &Mixer, theme: Theme) -> impl IntoElement + use<> {
     match mixer.icon(app) {
         Some(icon) => img(icon).size(ICON_SIZE).flex_none().into_any_element(),
         None => div()
             .size(ICON_SIZE)
             .flex_none()
             .rounded(Radius::SMALL)
-            .bg(Theme::surface_raised())
+            .bg(theme.surface_raised)
             .into_any_element(),
     }
 }
@@ -136,14 +141,22 @@ impl PanelSection for AudioSection {
         Some("Audio".into())
     }
 
-    fn is_active(&self, cx: &App) -> bool {
+    fn activity(&self, cx: &App) -> Activity {
         let mixer = self.mixer.read(cx);
-        mixer.apps().iter().any(|app| !mixer.is_muted(app))
+        let apps = mixer.apps();
+        if apps.is_empty() {
+            Activity::Quiet
+        } else if apps.iter().all(|app| mixer.is_muted(app)) {
+            Activity::Muted
+        } else {
+            Activity::Playing
+        }
     }
 }
 
 impl Render for AudioSection {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::current(window);
         let mixer = self.mixer.read(cx);
         let apps = mixer.apps();
         let section = div().flex().flex_col();
@@ -163,9 +176,9 @@ impl Render for AudioSection {
         let previous_opacity = if is_muted { 1.0 } else { MUTED_OPACITY };
 
         let icons = if has_several_apps {
-            Self::render_stack(apps, front_index, mixer).into_any_element()
+            Self::render_stack(apps, front_index, mixer, theme).into_any_element()
         } else {
-            render_icon(&app, mixer).into_any_element()
+            render_icon(&app, mixer, theme).into_any_element()
         };
         let mixer_for_scroll = self.mixer.clone();
         let mixer_for_slider = self.mixer.clone();
@@ -182,7 +195,7 @@ impl Render for AudioSection {
             .px(ROW_PADDING)
             // Concentric with the panel: its radius less the padding between them.
             .rounded(PANEL_RADIUS - PANEL_PADDING)
-            .hover(|row| row.bg(Theme::hover()))
+            .hover(move |row| row.bg(theme.hover))
             .child(
                 // Icons and name are one target, so bringing the next app
                 // forward does not need a precise click on a small icon.
@@ -219,7 +232,7 @@ impl Render for AudioSection {
                             .min_w_0()
                             .truncate()
                             .text_size(TextSize::LABEL)
-                            .text_color(Theme::text())
+                            .text_color(theme.text)
                             .child(app.name),
                     ),
             )
@@ -243,8 +256,8 @@ impl Render for AudioSection {
                     .justify_end()
                     .cursor_pointer()
                     .text_size(TextSize::MICRO)
-                    .text_color(Theme::text_muted())
-                    .hover(|label| label.text_color(Theme::text()))
+                    .text_color(theme.text_muted)
+                    .hover(move |label| label.text_color(theme.text))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.faded_mute = Some((process_id, !is_muted));
                         this.mixer.update(cx, |mixer, cx| {
